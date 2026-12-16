@@ -1,38 +1,100 @@
 ; Круглов И.С., А-12-23, 12, v1
-$INCLUDE (vars.inc)             ; адреса, биты, константы варианта; в файл для робота mpscode вклеит его текст
-DSEG AT 30h
-; здесь объявление переменных (если нужны)
+$INCLUDE (vars.inc)
 CSEG AT 0h
         sjmp START
-org 03h                         ; INT0 — нажатие клавиши: процедура вызывается отсюда
+org 03h                         ; INT0 — нажатие клавиши
         call KbScan ; %proc%
         reti
-org 0bh ; "заглушка" для Tmr0_ovf
+org 0bh                         ; заглушка для Timer0
         nop
         reti
-org 13h ; "заглушка" для INT1
+org 13h                         ; заглушка для INT1
         nop
         reti
-org 1bh ; "заглушка" для Tmr1_ovf
+org 1bh                         ; заглушка для Timer1
         nop
         reti
-org 23h ; "заглушка" для UART
+org 23h                         ; заглушка для UART
         nop
         reti
 org 2bh
 START:
 ; Инициализация МК **********************************************
         mov SP, #07h
-        ; TODO: CS_EN = 1; все столбцы в 0 (иначе нажатие не опустит строку и INT0);
-        ; TODO: режим INT0 (IT0), разрешить EX0 и EA
+        setb PIN_CSEN
+        mov DPTR, #ADR_KB
+        clr A
+        movx @DPTR, A
+        setb IT0
+        clr IE0
+        setb EX0
+        setb EA
         jmp $ ; %stop%
 
-; KbScan — сканирование матрицы клавиатуры по столбцам (обработчик INT0).
-; Вход: нет. Выход: A — код единственной нажатой клавиши по табл. 3 ТЗ или 0FFh.
-; TODO: портит …
+; KbScan — сканирование матрицы клавиатуры по столбцам.
+; Назначение: найти единственную замкнутую клавишу и вернуть её код.
+; Вход: нет. Выход: A — код клавиши или 0FFh, если нажатий нет или их несколько.
+; Портит: A, R1–R7, DPTR, PSW.
 KbScan:
-        ; TODO: по очереди 0 в один столбец (запись в ADR_KB), чтение строк (младшие KB_ROWS бит),
-        ; TODO: код по рис. 4; две клавиши и больше — 0FFh; в конце все столбцы снова в 0
+        mov R5, #00h            ; число обнаруженных клавиш
+        mov R4, #0FFh           ; код найденной клавиши
+        mov R7, #00h            ; номер столбца
+        mov R6, #01h            ; маска текущего столбца
+        mov DPTR, #ADR_KB
+KbColumn:
+        mov A, #(1 SHL KB_COLS)-1
+        xrl A, R6
+        movx @DPTR, A           ; активен только текущий столбец (0)
+        movx A, @DPTR
+        anl A, #(1 SHL KB_ROWS)-1
+        cpl A
+        anl A, #(1 SHL KB_ROWS)-1
+        mov R1, A               ; маска замкнутых строк
+        mov R2, #00h            ; номер строки
+        mov R3, #01h            ; маска текущей строки
+KbRow:
+        mov A, R1
+        anl A, R3
+        jz KbNextRow
+        inc R5
+        cjne R5, #02h, KbSaveKey
+        sjmp KbDone             ; двух клавиш достаточно для неоднозначного ответа
+KbSaveKey:
+        cjne R7, #KB_COLS-1, KbDigit
+        cjne R2, #KB_ROWS-1, KbSpecial
+        mov R4, #00h            ; последняя строка, последний столбец — «0»
+        sjmp KbNextRow
+KbSpecial:
+        mov A, #0Ah             ; «Т» и «С» имеют коды 10 и 11
+        add A, R2
+        mov R4, A
+        sjmp KbNextRow
+KbDigit:
+        mov A, R2
+        add A, R2
+        add A, R2               ; номер строки умножить на 3
+        add A, R7
+        inc A                   ; цифровые коды начинаются с 1
+        mov R4, A
+KbNextRow:
+        inc R2
+        mov A, R3
+        rl A
+        mov R3, A
+        cjne R2, #KB_ROWS, KbRow
+        inc R7
+        mov A, R6
+        rl A
+        mov R6, A
+        cjne R7, #KB_COLS, KbColumn
+KbDone:
+        clr A
+        movx @DPTR, A           ; после опроса все столбцы опущены в 0
+        clr IE0
+        cjne R5, #01h, KbInvalid
+        mov A, R4
+        ret
+KbInvalid:
         mov A, #0FFh
         ret
 END
