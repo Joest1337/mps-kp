@@ -1,4 +1,4 @@
-; Круглов И.С., А-12-23, 12, v2
+; Круглов И.С., А-12-23, 12, v3
 $INCLUDE (vars.inc)
 DSEG AT 30h
 T3_L:   DS 1
@@ -85,7 +85,7 @@ T0Isr:
         push DPL
         push DPH
         mov TH0, #TICK_H         ; перезагружаем Timer0 на следующий тик
-        mov TL0, #TICK_L
+        mov TL0, #027h           ; 0Fh сверх TICK_L компенсирует задержку входа в ISR
         inc T3_L                 ; увеличиваем младший байт счётчика миллисекунд
         mov A, T3_L
         jnz T0Compare
